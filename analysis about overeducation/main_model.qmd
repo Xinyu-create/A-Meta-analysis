@@ -1,0 +1,43 @@
+```{r}
+library(readr)
+library(dplyr)
+library(stringr)
+library(metafor)
+library(clubSandwich)
+
+# Step 1: Load and clean data (Remove rows with missing effect sizes or sample sizes)
+data <- read_csv("data_final.csv")
+data_clean <- data %>% 
+  filter(!is.na(r_final) & !is.na(Sample_N)) %>%
+  mutate(Sample_N = as.numeric(Sample_N)) # Ensure Sample_N is numeric
+
+cat("Number of valid effect sizes for analysis:", nrow(data_clean), "\n")
+
+# Step 2: Calculate Fisher's Z (yi) and its variance (vi)
+data_es <- escalc(measure = "ZCOR", 
+                  ri = r_final, 
+                  ni = Sample_N, 
+                  data = data_clean)
+
+# Step 3: Fit a multilevel meta-analysis model 
+# (Level 3: Study_ID, Level 2: Effect_ID)
+multi_model <- rma.mv(yi = yi, 
+                      V = vi, 
+                      random = ~ 1 | Study_ID / Effect_ID, 
+                      data = data_es, 
+                      method = "REML")
+
+# Display model summary
+summary(multi_model)
+
+# Step 4: Back-transform pooled Fisher's Z estimate to Pearson's r
+final_result_r <- predict(multi_model, transf = transf.ztor)
+cat("\n\ Final Synthesized Correlation (r) \n")
+print(final_result_r)
+
+# Step 5: Perform Robust Variance Estimation (RVE) 
+# Adjusts standard errors for dependent effect sizes within the same study
+rve_result <- coef_test(multi_model, vcov = "CR2", cluster = data_es$Study_ID)
+cat("\n Robust Variance Estimation (RVE) \n")
+print(rve_result)
+```

@@ -1,0 +1,124 @@
+```{r}
+library(metafor)
+
+# ==========================================
+# Step 1: Multilevel Egger's Test (Publication Bias)
+# ==========================================
+
+# Calculate standard error (sei) for the moderator analysis
+data_es$sei <- sqrt(data_es$vi)
+
+# Run a three-level model with sei as a moderator to test for funnel plot asymmetry
+eggers_model <- rma.mv(yi = yi, 
+                       V = vi, 
+                       mods = ~ sei, 
+                       random = ~ 1 | Study_ID / Effect_ID, 
+                       data = data_es, 
+                       method = "REML")
+
+# Check if the coefficient for 'sei' is significant (p < 0.05 indicates bias)
+summary(eggers_model)
+
+# ==========================================
+# Step 2: Trim and Fill Method & Funnel Plot
+# ==========================================
+
+# Aggregate dependent effect sizes within studies (assuming correlation rho = 0.5)
+data_study <- aggregate(data_es, 
+                        cluster = Study_ID, 
+                        struct = "CS", 
+                        rho = 0.5)
+
+# Fit a standard random-effects model on aggregated data
+mod_uni <- rma(yi = yi, vi = vi, data = data_study, method = "REML")
+
+# Perform Trim and Fill analysis
+mod_tf <- trimfill(mod_uni)
+summary(mod_tf)
+
+library(ggplot2)
+
+# ==========================================
+# 1. Extract Data
+# ==========================================
+# Extract scatter plot data from the trim and fill model (mod_tf)
+plot_data <- data.frame(
+  es = mod_tf$yi,
+  se = sqrt(mod_tf$vi),
+  fill_status = ifelse(mod_tf$fill, "Imputed Studies", "Observed Studies") 
+)
+
+# ==========================================
+# 2. Calculate Funnel Lines (95% Pseudo-CIs)
+# ==========================================
+# Extract the estimated overall effect size (center of the funnel)
+center_es <- as.numeric(mod_tf$b)
+
+# Create a sequence of standard errors from 0 down to the maximum SE
+max_se <- max(plot_data$se, na.rm = TRUE)
+se_seq <- seq(0, max_se * 1.1, length.out = 100)
+
+# Calculate the lower and upper bounds of the 95% CI for each SE
+ll95 <- center_es - (1.96 * se_seq)
+ul95 <- center_es + (1.96 * se_seq)
+
+# Combine into a dataframe for drawing lines
+funnel_lines <- data.frame(
+  se = se_seq,
+  lower = ll95,
+  upper = ul95
+)
+
+# ==========================================
+# 3. Plot the Complete Funnel Plot
+# ==========================================
+ggplot() +
+  # Draw the overall effect size center line
+  geom_vline(xintercept = center_es, linetype = "solid", color = "black", linewidth = 0.8) +
+  
+  # Draw the left and right funnel boundaries (dashed lines)
+  geom_line(data = funnel_lines, aes(x = lower, y = se), linetype = "dashed", color = "black", linewidth = 0.8) +
+  geom_line(data = funnel_lines, aes(x = upper, y = se), linetype = "dashed", color = "black", linewidth = 0.8) +
+  
+  # Draw the scatter points (Observed and Imputed)
+  geom_point(data = plot_data, aes(x = es, y = se, fill = fill_status), 
+             shape = 21, size = 1.5, alpha = 0.7, color = "black") +
+  
+  # Reverse the Y-axis so 0 is at the top, and set exact limits
+  scale_y_reverse(limits = c(max_se * 1.1, 0), expand = c(0, 0)) +  
+  
+  # Customize colors for the points
+  scale_fill_manual(values = c("Observed Studies" = "black", "Imputed Studies" = "white")) +
+  
+  # Clean, academic theme
+  theme_classic() +
+  labs(x = "Fisher's z (Effect Size)", 
+       y = "Standard Error", 
+       fill = "Study Type") +
+  
+  # Place legend on the right side, completely safe from overlapping
+  theme(legend.position = "right",
+        axis.text = element_text(color = "black"),
+        axis.title = element_text(face = "bold"))
+
+
+# ==========================================
+# Step 3: Sensitivity Analysis (Leave-One-Out)
+# ==========================================
+
+# Conduct Leave-One-Out sensitivity analysis on the aggregated model
+leave_one_out_results <- leave1out(mod_uni)
+loo_df <- as.data.frame(leave_one_out_results)
+
+# Extract core metrics: estimates and p-values
+loo_summary <- loo_df[, c("estimate", "pval")]
+print(loo_summary)
+
+# Robustness Check: Verify if the result remains significant (p < 0.05) across all iterations
+max_p <- max(loo_summary$pval)
+if(max_p < 0.05){
+  cat("\nRobustness Check: PASS. Results remain significant regardless of any single study exclusion.\n")
+} else {
+  cat("\nRobustness Check: CAUTION. Some studies significantly impact the overall effect size.\n")
+}
+```

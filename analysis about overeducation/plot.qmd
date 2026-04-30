@@ -1,0 +1,40 @@
+```{r}
+library(metafor)
+
+# Preparation: Sort data and fit model
+data_plot <- data_es[order(data_es$Study_ID, data_es$Effect_ID), ]
+
+mod_main <- rma.mv(yi = yi, 
+                   V = vi, 
+                   random = ~ 1 | Study_ID / Effect_ID, 
+                   data = data_plot, 
+                   method = "REML")
+
+# Plotting: Generate Forest Plot
+pdf("Forest_Plot_3Level.pdf", width = 12, height = 12) 
+par(mar=c(5, 4, 3, 2), font=1)
+
+forest(mod_main, 
+       slab = paste(data_plot$Study_Name, " (Effect ", data_plot$Effect_ID, ")", sep=""),
+       
+       xlim = c(-4.5, 1.5), 
+       alim = c(-0.8, 0.8), 
+       cex = 0.8,
+       
+       ilab = cbind(as.character(data_plot$Country), data_plot$Sample_N, data_plot$Mean_Age),
+       
+       ilab.xpos = c(-2.2, -1.5, -0.9), 
+       
+       xlab = "Fisher's z (Effect Size of Educational Mismatch)",
+       
+       header = c("Study & Effect ID", "Fisher's z [95% CI]"),
+       
+       mlab = "Overall Three-Level Meta-Analytic Effect"
+)
+
+text(c(-2.2, -1.5, -0.9), mod_main$k + 2, c("Country", "Sample N", "Age"), font=2, cex=0.8)
+
+dev.off()
+
+cat("Forest plot generated successfully: Forest_Plot_3Level.pdf\n")
+```

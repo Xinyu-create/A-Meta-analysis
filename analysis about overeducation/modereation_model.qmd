@@ -1,0 +1,66 @@
+```{r}
+# Step 1: Continuous Moderators Analysis (Age & Female Percentage)
+
+# Run moderation for Mean Age (filtering out NAs to maintain constant sample size within model)
+mod_age <- rma.mv(yi = yi, V = vi, 
+                  mods = ~ Mean_Age, 
+                  random = ~ 1 | Study_ID / Effect_ID, 
+                  data = data_es %>% filter(!is.na(Mean_Age)), 
+                  method = "REML")
+summary(mod_age)
+
+# Run moderation for Female Percentage
+mod_female <- rma.mv(yi = yi, V = vi, 
+                     mods = ~ Female_Pct, 
+                     random = ~ 1 | Study_ID / Effect_ID, 
+                     data = data_es %>% filter(!is.na(Female_Pct)), 
+                     method = "REML")
+summary(mod_female)
+
+# Step 2: Categorical Moderator Analysis (IV Method)
+
+# Use "- 1" in the formula to estimate the marginal mean for each category 
+# directly, rather than referencing against a baseline category.
+mod_iv <- rma.mv(yi = yi, V = vi, 
+                 mods = ~ factor(IV_Method_Cat) - 1, 
+                 random = ~ 1 | Study_ID / Effect_ID, 
+                 data = data_es %>% filter(!is.na(IV_Method_Cat)), 
+                 method = "REML")
+summary(mod_iv)
+
+# Step 3: Categorical Moderator Analysis (Culture - Final Version)
+
+# Clean the Country column and perform exact binary classification (East vs. West)
+data_es <- data_es %>%
+  mutate(
+    # Convert to lowercase and trim leading/trailing whitespace
+    Country_Lower = tolower(str_trim(Country)),
+    # Robust patch: Replace line breaks (\r, \n) with spaces
+    Country_Lower = str_replace_all(Country_Lower, "[\r\n]", " "),
+    # Replace multiple consecutive spaces with a single space
+    Country_Lower = str_replace_all(Country_Lower, "\\s+", " ")
+  ) %>%
+  
+# new step：exclude "17 oecd"
+  filter(!str_detect(Country_Lower, "17 oecd")) %>%
+  
+  mutate(
+    # Categorize into "East" based on specific exact matches, everything else is "West"
+    Culture = if_else(Country_Lower %in% c("china", "japan; korea", "cambodia", "asian countries"), "East", "West"),
+    # Ensure it is treated as a factor
+    Culture = as.factor(Culture)
+  )
+
+print(table(data_es$Culture))
+
+# Run the final 3-level moderation model for Culture
+mod_culture_final <- rma.mv(yi = yi, 
+                            V = vi, 
+                            mods = ~ Culture - 1, 
+                            random = ~ 1 | Study_ID / Effect_ID, 
+                            data = data_es, 
+                            method = "REML")
+
+# View the final results for the cultural moderation
+summary(mod_culture_final)
+```

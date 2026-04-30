@@ -1,0 +1,69 @@
+```{r}
+library(dplyr)
+library(stringr)
+library(readr)
+
+# Load dataset
+df <- read_csv("data_overeducation.csv")
+
+df_processed <- df %>%
+  # Step 1: Clean and categorize effect size types
+  mutate(
+    Type_Clean = tolower(str_trim(Effect_Size_Type)), 
+    Type_Category = case_when(
+      Type_Clean == "r" ~ "r",
+      Type_Clean == "beta_std" ~ "Beta_std",
+      str_detect(Type_Clean, "b_unstd|probit|marginal effect") ~ "Unstd_or_Model_Coef",
+      TRUE ~ "Unknown"
+    )
+  ) %>%
+  
+  # Step 2: Calculate Standard Error (SE) and t-value
+  mutate(
+    # Estimate SE from Confidence Intervals if direct SE is missing
+    SE_cal = case_when(
+      !is.na(SE) ~ as.numeric(SE),
+      !is.na(CI_Lower) & !is.na(CI_Upper) ~ (as.numeric(CI_Upper) - as.numeric(CI_Lower)) / 3.92,
+      TRUE ~ NA_real_
+    ),
+    # Derive t-value from SE or p-value thresholds
+    t_cal = case_when(
+      !is.na(t_value) ~ as.numeric(t_value),
+      !is.na(SE_cal) & SE_cal > 0 ~ as.numeric(Effect_Size_Value) / SE_cal,
+      
+      # Conservative estimation of t-value based on p-value significance levels
+      is.na(t_value) & is.na(SE_cal) & str_detect(p_value, "<0.001") ~ 3.29 * sign(as.numeric(Effect_Size_Value)),
+      is.na(t_value) & is.na(SE_cal) & str_detect(p_value, "<0.01") ~ 2.58 * sign(as.numeric(Effect_Size_Value)),
+      is.na(t_value) & is.na(SE_cal) & str_detect(p_value, "<0.05") ~ 1.96 * sign(as.numeric(Effect_Size_Value)),
+      TRUE ~ NA_real_
+    )
+  ) %>%
+  
+  # Step 3: Convert various effect sizes to Pearson's r
+  mutate(
+    r_cal = case_when(
+      Type_Category == "r" ~ as.numeric(Effect_Size_Value),
+      # Applying Peterson & Brown (2005) formula adjustment for standardized Beta
+      Type_Category == "Beta_std" & as.numeric(Effect_Size_Value) >= 0 ~ as.numeric(Effect_Size_Value) + 0.05,
+      Type_Category == "Beta_std" & as.numeric(Effect_Size_Value) < 0 ~ as.numeric(Effect_Size_Value),
+      # Conversion for unstandardized coefficients using t and N
+      Type_Category == "Unstd_or_Model_Coef" & !is.na(t_cal) & !is.na(Sample_N) ~ 
+        t_cal / sqrt(t_cal^2 + (as.numeric(Sample_N) - 2)),
+      TRUE ~ NA_real_
+    )
+  ) %>%
+  
+  # Step 4: Handle directionality (reverse coding)
+  mutate(
+    r_final = case_when(
+      as.character(Sign_Reversed) %in% c("Yes", "1", "TRUE", "true") ~ -r_cal,
+      TRUE ~ r_cal
+    )
+  )
+
+# Export processed data with BOM for Excel compatibility
+write_excel_csv(df_processed, "data_final.csv")
+
+# Print status message
+cat("Data processing completed successfully. File saved.")
+```

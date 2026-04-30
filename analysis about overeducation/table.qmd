@@ -1,0 +1,42 @@
+```{r}
+library(dplyr)
+library(writexl)
+
+# Generate Study Characteristics Table (Table 1)
+
+# Aggregate effect sizes to study-level characteristics
+table1_data <- data_es %>%
+  group_by(Study_ID, Study_Name) %>%
+  summarise(
+    Authors = first(Authors),
+    Year = first(Publication_Year),
+    
+    k = n(),  
+    
+    # Use na.omit() to prevent "NA" strings in the concatenated output
+    Country = paste(unique(na.omit(Country)), collapse = ", "), 
+    
+    # Extract overall study sample size; na.rm handles potential missing values
+    `Sample Size` = max(Sample_N, na.rm = TRUE), 
+    
+    `Female %` = round(mean(Female_Pct, na.rm = TRUE), 2), 
+    `Mean Age` = round(mean(Mean_Age, na.rm = TRUE), 2),
+    
+    `IV Method` = paste(unique(na.omit(IV_Method)), collapse = "; "), 
+    `Mean Effect r` = round(mean(r_final, na.rm = TRUE), 3),
+    
+    .groups = "drop"
+  ) %>%
+  # Sort by publication year and study name
+  arrange(Year, Study_Name) %>%
+  # Drop auxiliary grouping ID
+  select(-Study_ID)
+
+# Preview the first 5 rows
+cat("====== Table 1 Preview ======\n")
+print(head(table1_data, 5))
+
+# Export to Excel
+write_xlsx(table1_data, "Table_1_Study_Characteristics_Final.xlsx")
+cat("\nExport successful! Please check 'Table_1_Study_Characteristics_Final.xlsx' in your working directory.\n")
+```
